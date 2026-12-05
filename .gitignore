@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Virtual environments
+.venv/
+venv/
+
+# UV
+.python-version
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Data
+data/*
+!data/.gitkeep
+
+# Logs
+.log/*
+!.log/.gitkeep
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
