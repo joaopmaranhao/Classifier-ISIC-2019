@@ -16,6 +16,15 @@ pip install -r requirements.txt          # além do PyTorch com CUDA
 nvidia-smi                               # conferir o índice e a VRAM da GPU
 ```
 
+Confirme que o PyTorch enxerga a GPU; se imprimir `False`, o treino inteiro vai rodar na CPU
+(o `main.py` também mostra `device: cuda:0 (...)` na primeira linha):
+
+```bash
+python -c "import torch; print(torch.cuda.is_available(), torch.__version__)"
+# False ou versão terminando em +cpu: reinstale com CUDA, ex.:
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
+```
+
 O padrão do código é `--gpu 1`. Em uma máquina com uma GPU só, use sempre `--gpu 0`.
 Se faltar VRAM, reduza com `--batch-size`.
 
@@ -37,6 +46,9 @@ python main.py --gpu 0 --models efficientnet_b3 --binary --prep cor --seed 1
 python main.py --gpu 0 --models efficientnet_b3 --binary --eval-only --tta
 ```
 
+- Montar o cache **com filtros** é o passo lento: os filtros são código de CPU (numpy/OpenCV, sem versão para
+  GPU), então rodam em vários processos (`--prep-workers`, padrão: núcleos − 2); a decodificação e o
+  redimensionamento continuam na GPU. É feito uma vez por combinação de filtros. O cache sem filtros não muda.
 - Cada variante vai para a própria pasta (ex.: `outputs/efficientnet_b3_binario_cor_s1`).
 - Cada combinação de filtros gera um cache novo de ~20 GB. Apague os que não for usar.
 - Se o código de um filtro mudar, use `--rebuild-cache`.
@@ -56,3 +68,22 @@ uv run python -m projeto_pdi.evaluate outputs/a --test                 # só na 
 
 Atenção: o `main.py` continua calculando e mostrando as métricas de teste em toda execução. As decisões devem ser
 tomadas pela validação.
+
+## Inspeção visual dos filtros (mosaico)
+
+Roda em CPU e precisa só de numpy e OpenCV. Sorteia imagens de cada classe e mostra, por linha:
+original, caixa da lesão, máscara de pelos (em vermelho), cada filtro sozinho e todos juntos.
+
+```bash
+# com o projeto_pdi instalado (uv)
+uv run python -m projeto_pdi.mosaico --data-root /caminho/ISIC-2019 --out mosaico
+
+# em outra máquina, sem instalar nada além de numpy e opencv
+PYTHONPATH=/caminho/projeto_pdi/src python -m projeto_pdi.mosaico --data-root /caminho/ISIC-2019 --out mosaico
+
+# opções: --per-class 24 (imagens por classe)  --rows 12 (por folha)  --split test  --images pasta_de_jpgs
+```
+
+Saídas em `mosaico/`: `mosaico_<CLASSE>_<n>.png`, `estatisticas.csv` (uma linha por imagem) e `resumo.txt`
+(por classe: em quantas imagens a vinheta agiu, em quantas a lesão foi achada, tamanho do recorte, % de pixels
+marcados como pelo e o ganho de cor).

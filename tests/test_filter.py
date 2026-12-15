@@ -81,3 +81,33 @@ def test_apply_respects_stage_and_rejects_unknown():
     assert f.apply(img, ["vinheta"], f.GEOMETRIC).shape != img.shape
     with pytest.raises(ValueError):
         f.apply(img, ["vinhetta"], f.PIXEL)
+
+
+def test_shades_of_gray_matches_reference_formula():
+    img = np.random.default_rng(1).integers(0, 256, (50, 60, 3)).astype(np.uint8)
+    x = img.astype(np.float64)
+    illum = np.power(np.power(x, 6).mean(axis=(0, 1)), 1 / 6)
+    gain = np.linalg.norm(illum) / (np.sqrt(3) * illum)
+    assert np.array_equal(f.shades_of_gray(img), np.clip(x * gain, 0, 255).round().astype(np.uint8))
+
+
+def test_crop_vignette_on_large_image_matches_circle():
+    img = vignette(h=1536, w=2048, radius=700)
+    out = f.crop_vignette(img, keep=1.0)
+    assert abs(out.shape[0] - 1400) < 24 and abs(out.shape[1] - 1400) < 24
+
+
+def test_dark_hair_touching_vignette_is_not_border():
+    img = vignette()
+    cv.line(img, (60, 40), (540, 420), (15, 10, 10), 3)  # pelo escuro que atravessa a borda
+    on_hair = f.hair_mask(cv.resize(f.crop_vignette(img), (450, 450), interpolation=cv.INTER_AREA))
+    assert on_hair.mean() > 0
+    assert not f.border_mask(img)[225, 300]  # centro do pelo, dentro do círculo
+
+
+def test_hair_removed_after_lesion_crop():
+    img = vignette(h=600, w=800, radius=290)
+    cv.circle(img, (400, 300), 80, (50, 60, 90), -1)
+    cv.line(img, (150, 120), (650, 480), (20, 20, 20), 3)
+    zoomed = cv.resize(f.crop_lesion(img), (450, 450), interpolation=cv.INTER_AREA)
+    assert f.hair_mask(zoomed).mean() / 255 > 0.01

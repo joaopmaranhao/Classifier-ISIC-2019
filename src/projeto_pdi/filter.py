@@ -6,6 +6,9 @@ Os filtros geométricos (`vinheta`, `lesao`) recortam a imagem e devem rodar na 
 antes do redimensionamento. Os de pixel (`pelos`, `cor`) mantêm o tamanho e rodam na imagem já
 redimensionada, para os tamanhos de kernel valerem o mesmo em todas as imagens.
 """
+
+from functools import cache
+
 import cv2 as cv
 import numpy as np
 
@@ -17,24 +20,58 @@ def _odd(v):
     return max(3, round(v) | 1)
 
 
-def border_mask(img):
-    """Máscara booleana [H, W] das regiões escuras ligadas à borda (vinheta ou tarjas)."""
-    dark = (cv.cvtColor(img, cv.COLOR_RGB2GRAY) < DARK).astype(np.uint8)
-    _, labels = cv.connectedComponents(dark, connectivity=8)
+def _shrink(img, max_side):
+    """Versão reduzida (lado maior <= max_side) e o fator de escala usado."""
+    h, w = img.shape[:2]
+    s = min(1.0, max_side / max(h, w))
+    if s == 1.0:
+        return img, 1.0
+    return cv.resize(img, (max(1, round(w * s)), max(1, round(h * s))), interpolation=cv.INTER_AREA), s
+
+
+def _edge_connected(binary):
+    """Pixels (uint8 0/1) das regiões de `binary` que tocam a borda da imagem."""
+    _, labels = cv.connectedComponents(binary, connectivity=8)
     edge = np.concatenate([labels[0], labels[-1], labels[:, 0], labels[:, -1]])
-    edge = np.unique(edge[edge > 0])
-    return np.isin(labels, edge)
+    return np.isin(labels, np.unique(edge[edge > 0])).astype(np.uint8)
+
+
+def border_mask(img, max_side=256):
+    """Máscara booleana [H, W] das regiões escuras ligadas à borda (vinheta ou tarjas).
+
+    Calculada em versão reduzida da imagem (a borda é uma região grande) e ampliada de volta.
+    """
+    small, s = _shrink(img, max_side)
+    dark = (cv.cvtColor(small, cv.COLOR_RGB2GRAY) < DARK).astype(np.uint8)
+    disk = cv.getStructuringElement(cv.MORPH_ELLIPSE, (11, 11))
+    # Pelos escuros que encostam na borda não podem entrar na máscara: a abertura apaga as estruturas finas,
+    # e da máscara completa só fica o que está perto do que sobrou (assim as faixas estreitas entre a vinheta
+    # e a borda da imagem continuam dentro).
+    wide = _edge_connected(cv.morphologyEx(dark, cv.MORPH_OPEN, disk))
+    mask = _edge_connected(dark) & cv.dilate(wide, disk)
+    if s < 1.0:
+        mask = cv.resize(mask, (img.shape[1], img.shape[0]), interpolation=cv.INTER_NEAREST)
+    return mask.astype(bool)
+
+
+@cache
+def _power_table(power):
+    return np.arange(256, dtype=np.float64) ** power
 
 
 def shades_of_gray(img, power=6):
     """Constância de cor: estima o iluminante pela norma-p de cada canal e o neutraliza."""
-    x = img.astype(np.float64)
-    illum = np.power(np.power(x, power).mean(axis=(0, 1)), 1 / power)
+    # Histograma por canal: evita elevar à potência cada pixel (só os 256 níveis possíveis).
+    table, n = _power_table(power), img.shape[0] * img.shape[1]
+    hist = [np.bincount(img[..., c].ravel(), minlength=256) for c in range(3)]
+    illum = np.array([(h @ table / n) ** (1 / power) for h in hist])
     norm = np.linalg.norm(illum)
     if norm == 0 or illum.min() == 0:
         return img.copy()
     gain = norm / (np.sqrt(3) * illum)
-    return np.clip(x * gain, 0, 255).round().astype(np.uint8)
+    levels = np.arange(256, dtype=np.float64)[:, None] * gain
+    lut = np.clip(levels, 0, 255).round().astype(np.uint8)[:, None, :]  # [256, 1, 3]
+    return cv.LUT(img, lut)
 
 
 def crop_vignette(img, keep=0.85):
@@ -43,19 +80,24 @@ def crop_vignette(img, keep=0.85):
     Só age quando ao menos 3 cantos são escuros. `keep` é a fração da caixa da área iluminada que
     é mantida: 1.0 recorta só até a caixa; 0.707 é o quadrado inscrito em um círculo.
     """
-    gray = cv.cvtColor(img, cv.COLOR_RGB2GRAY)
-    h, w = gray.shape
-    ch, cw = max(1, h // 20), max(1, w // 20)
+    h, w = img.shape[:2]
+    small, s = _shrink(img, 256)
+    gray = cv.cvtColor(small, cv.COLOR_RGB2GRAY)
+    sh, sw = gray.shape
+    ch, cw = max(1, sh // 20), max(1, sw // 20)
     corners = (gray[:ch, :cw], gray[:ch, -cw:], gray[-ch:, :cw], gray[-ch:, -cw:])
     if sum(c.mean() < DARK for c in corners) < 3:
         return img
-    lit = (~border_mask(img)).astype(np.uint8)
+    lit = (~border_mask(small)).astype(np.uint8)
     n, _, stats, _ = cv.connectedComponentsWithStats(lit, connectivity=8)
     if n < 2:
         return img
-    x, y, bw, bh, area = stats[1 + np.argmax(stats[1:, cv.CC_STAT_AREA])]
-    if area < 0.1 * h * w:  # imagem quase toda escura: melhor não mexer
+    box = stats[1 + np.argmax(stats[1:, cv.CC_STAT_AREA])]
+    if box[cv.CC_STAT_AREA] < 0.1 * sh * sw:  # imagem quase toda escura: melhor não mexer
         return img
+    # A caixa foi medida na versão reduzida: volta para as coordenadas da imagem.
+    x, y = int(box[0] / s), int(box[1] / s)
+    bw, bh = min(w - x, round(box[2] / s)), min(h - y, round(box[3] / s))
     nw, nh = max(1, round(bw * keep)), max(1, round(bh * keep))
     left, top = x + (bw - nw) // 2, y + (bh - nh) // 2
     return img[top:top + nh, left:left + nw]
@@ -91,9 +133,7 @@ def segment_lesion(img):
 
     Otsu sobre o cinza (lesão mais escura que a pele), ignorando a borda preta.
     """
-    h, w = img.shape[:2]
-    s = min(1.0, 256 / max(h, w))
-    small = cv.resize(img, (max(1, round(w * s)), max(1, round(h * s))), interpolation=cv.INTER_AREA)
+    small, s = _shrink(img, 256)
     gray = cv.GaussianBlur(cv.cvtColor(small, cv.COLOR_RGB2GRAY), (5, 5), 0)
     edge = cv.dilate(border_mask(small).astype(np.uint8), np.ones((9, 9), np.uint8))
     valid = edge == 0
