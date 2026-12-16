@@ -141,8 +141,8 @@ def process(raw, style=None):
 
     fda = freq.fda(base, style, FDA_BETA, FDA_LAM) if style is not None else base
 
-    tiles = [base, square(boxed), hair, square(vin), square(les), f.remove_hair(base), cor,
-             pipeline(raw, PIPELINE), overlay(base, mask_freq), f.remove_hair_freq(base), fda]
+    tiles = [base, square(boxed), hair, square(vin), square(les), f.inpaint(base, mask), cor,
+             pipeline(raw, PIPELINE), overlay(base, mask_freq), f.inpaint(base, mask_freq), fda]
     return tiles, stats
 
 

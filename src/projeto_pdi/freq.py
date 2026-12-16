@@ -44,12 +44,14 @@ def fda(src, tgt, beta=0.01, lam=1.0, max_gain=1.25):
     Por que limitar (mosaico de 16/12/2026, ver docs/progresso.md): em dermatoscopia a lesão e a vinheta também
     ocupam as baixas frequências, então a amplitude delas não é só "estilo". Na FDA original, um alvo com vinheta
     tem amplitude várias vezes maior nessas frequências e, com a fase da origem, isso multiplica o contraste da lesão
-    (ela fica preta), cria halos e manchas de cor, mesmo com quadrado 5x5 e mistura de 0,3. Manter só a luminância
+    (ela fica preta), cria halos e manchas de cor, mesmo com quadrado 5x5 (beta 0,007 a 300 px) e mistura de 0,3. Manter só a luminância
     da origem também não resolve: surgem lesões azul-esverdeadas falsas (e azul é pista de melanoma). Com o ganho
     limitado a ±25%, sobram variações plausíveis de tom e iluminação.
     """
     if src.shape != tgt.shape:
         raise ValueError(f"src {src.shape} e tgt {tgt.shape} precisam ter o mesmo tamanho")
+    if max_gain is not None and max_gain < 1:
+        raise ValueError(f"max_gain deve ser >= 1 ou None (FDA original), não {max_gain}")
     x, t = src.astype(np.float64) / 255, tgt.astype(np.float64) / 255
     fs = np.fft.fft2(x, axes=(0, 1))
     ft = np.fft.fft2(t, axes=(0, 1))

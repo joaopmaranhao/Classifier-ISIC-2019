@@ -233,3 +233,19 @@ def test_hair_freq_via_apply():
     img = skin()
     cv.line(img, (20, 30), (420, 400), (30, 20, 20), 3)
     assert not np.array_equal(f.apply(img, ["pelos_freq"], f.PIXEL), img)
+
+
+def test_apply_refuses_both_hair_removers():
+    img = np.full((64, 64, 3), 128, np.uint8)
+    with pytest.raises(ValueError, match="pelos"):
+        f.apply(img, ["pelos", "pelos_freq"], f.PIXEL)
+
+
+def test_inpaint_without_mask_returns_copy():
+    img = np.full((32, 32, 3), 90, np.uint8)
+    out = f.inpaint(img, np.zeros((32, 32), np.uint8))
+    assert out is not img and np.array_equal(out, img)
+    mask = np.zeros((32, 32), bool)
+    mask[10:12, :] = True
+    img[10:12, :] = 0
+    assert f.inpaint(img, mask)[11, 16].min() > 60

@@ -163,12 +163,17 @@ def hair_mask(img, threshold=10, max_frac=0.15):
     return out
 
 
-def remove_hair(img, threshold=10):
-    """DullRazor: detecta os pelos e preenche os pixels por inpainting."""
-    mask = hair_mask(img, threshold)
+def inpaint(img, mask):
+    """Preenche os pixels de `mask` (não nulos) por inpainting de Telea; sem máscara, devolve uma cópia."""
+    mask = mask.astype(np.uint8)
     if not mask.any():
         return img.copy()
     return cv.inpaint(img, mask, 5, cv.INPAINT_TELEA)
+
+
+def remove_hair(img, threshold=10):
+    """DullRazor: detecta os pelos e preenche os pixels por inpainting."""
+    return inpaint(img, hair_mask(img, threshold))
 
 
 # ----------------------------------------------------------------------------- pelos no domínio da frequência
@@ -261,7 +266,7 @@ def hair_mask_freq(img, threshold=10, max_frac=0.15):
     Alternativa ao black-hat de `hair_mask`, para comparar. Um pixel é pelo quando, na melhor orientação:
 
     1. a resposta par indica uma linha **escura** com contraste equivalente a mais de `threshold` níveis de cinza
-       (a resposta é calibrada numa linha ideal de ~3 px a 450 px);
+       (a resposta é calibrada numa linha ideal de ~3 px na escala fina e ~6 px na grossa, a 450 px);
     2. a resposta par domina a ímpar (fase perto de π: centro de linha, não borda);
     3. os **dois lados**, na normal à linha, são mais claros que o centro em mais de `threshold / 2` (na
        lateral da borda de uma lesão só um lado é claro);
@@ -296,10 +301,7 @@ def hair_mask_freq(img, threshold=10, max_frac=0.15):
 
 def remove_hair_freq(img, threshold=10):
     """Remoção de pelos com a máscara do domínio da frequência e o mesmo inpainting do DullRazor."""
-    mask = hair_mask_freq(img, threshold)
-    if not mask.any():
-        return img.copy()
-    return cv.inpaint(img, mask, 5, cv.INPAINT_TELEA)
+    return inpaint(img, hair_mask_freq(img, threshold))
 
 
 def segment_lesion(img):
@@ -358,7 +360,7 @@ def crop_lesion(img, margin=0.3, min_frac=0.7):
 # Fora do pipeline (decisão de 15/12/2026, ver docs/progresso.md): `crop_lesion` (caixa ainda erra e muda a
 # escala) e `shades_of_gray` (usado como augmentation de cor no treino, não como normalização).
 GEOMETRIC = {"vinheta": crop_vignette}
-PIXEL = {"pelos": remove_hair, "pelos_freq": remove_hair_freq}  # use um dos dois
+PIXEL = {"pelos": remove_hair, "pelos_freq": remove_hair_freq}  # use um dos dois (apply recusa os dois juntos)
 FILTERS = (*GEOMETRIC, *PIXEL)
 
 
@@ -367,6 +369,8 @@ def apply(img, names, stage):
     unknown = set(names) - set(FILTERS)
     if unknown:
         raise ValueError(f"filtros desconhecidos: {sorted(unknown)} (opções: {', '.join(FILTERS)})")
+    if {"pelos", "pelos_freq"} <= set(names):
+        raise ValueError("use só um dos removedores de pelos: pelos ou pelos_freq")
     for name, fn in stage.items():
         if name in names:
             img = fn(img)

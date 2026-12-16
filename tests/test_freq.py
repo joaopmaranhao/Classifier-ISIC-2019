@@ -120,3 +120,9 @@ def test_fda_bounded_moves_tint_towards_target():
     out = freq.fda(src, tgt, 0.01, lam=1.0).astype(float)
     tint = lambda im: im[..., 2].mean() - im[..., 0].mean()  # azul - vermelho
     assert tint(src.astype(float)) < tint(out) < tint(tgt.astype(float))
+
+
+def test_gain_below_one_is_rejected():
+    a = textured(0)
+    with pytest.raises(ValueError):
+        freq.fda(a, textured(1), max_gain=0.8)
