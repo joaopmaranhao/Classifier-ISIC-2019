@@ -1,6 +1,6 @@
 # Progresso do trabalho
 
-Última atualização: 15/12/2026.
+Última atualização: 16/12/2026.
 
 Objetivo (ver [plano.md](plano.md)): superar os modelos de Villeneve no ISIC-2019. A meta principal é a
 classificação binária maligno (MEL, BCC, SCC) × benigno com **acurácia balanceada ≥ 0,90**; o melhor
@@ -140,12 +140,94 @@ mudam. A ideia: o modelo vê variações de iluminante sem que a pista de vermel
 `filter.VERSION = 2` entra no nome do cache (`train_450_vinheta-pelos_v2.npy`). Um cache feito com código antigo
 não é mais reaproveitado por engano. Os caches antigos (`_vinheta_lesao_pelos_cor` etc.) podem ser apagados.
 
-## 3. Próximos passos
+## 3. Etapa 3: domínio da frequência (16/12/2026)
 
-1. Rodar o mosaico de novo com o código novo, no notebook com as imagens, e conferir a coluna de pelos em
-   imagens reais de 450 px (o teste acima foi em miniaturas).
+Código pronto e testado (sem dados reais nem GPU); falta treinar. Três técnicas, cada uma uma opção independente.
+
+| Técnica | Onde | Opção | Arquivos |
+|---|---|---|---|
+| Pelos por filtragem em frequência | cache | `--prep pelos_freq` (no lugar de `pelos`) | `filter.py` (`hair_mask_freq`) |
+| FDA limitada (troca de estilo) | augmentation, GPU | `--aug-fda 0.01` | `freq.py` (referência numpy), `data/augment.py` |
+| Canais de frequência (Haar) | modelo | `--freq-channels` | `models/factory.py` (`FreqChannels`) |
+
+### 3.1 Pelos no domínio da frequência
+
+Banco de **filtros log-Gabor orientados** (12 direções, 2 escalas: período de 8 e 16 px a 450 px) aplicados na
+FFT. Cada filtro é de um lado só do espectro, então a resposta inversa é complexa: a parte real é a resposta **par**
+(detector de linha) e a imaginária a **ímpar** (detector de borda). A gaussiana angular estreita (7,5°) torna o
+filtro comprido no espaço, então só estruturas longas e retas respondem forte. Um pixel é pelo quando:
+
+1. a resposta par indica linha escura com contraste > 10 níveis de cinza (calibrada numa linha ideal);
+2. a resposta par domina a ímpar (fase perto de π: centro de linha, não lateral de borda);
+3. os dois lados, na normal da linha, são mais claros que o centro (na borda de uma lesão, um lado continua escuro).
+
+Depois, como na v2: fora da vinheta, só componentes longos, limite de 15% de cobertura e inpainting Telea.
+
+Comparação nas 192 miniaturas do mosaico (indicativo, imagens ampliadas):
+
+| | DullRazor v2 (`pelos`) | frequência (`pelos_freq`) |
+|---|---:|---:|
+| fração mediana marcada | 0,1% | 0,0% |
+| imagens com > 5% marcado | 17 | 8 |
+| imagens sem nada marcado | 95 | 138 |
+
+Visualmente a versão por frequência é **mais conservadora**: quase não marca rede pigmentar (a v2 ainda deixa
+alguns tracinhos retos), pega os pelos finos e grossos, mas perde parte dos pelos curtos ou muito curvos. Custo:
+~160 ms por imagem (v2: ~40 ms), ~11 min para o dataset com 6 processos.
+
+### 3.2 FDA: a versão do artigo não serve para dermatoscopia
+
+A FDA (Yang & Soatto, CVPR 2020) troca a amplitude das baixas frequências da FFT pela de outra imagem e mantém a
+fase, supondo que essa amplitude é o "estilo" e a fase a estrutura. **Em dermatoscopia isso não vale**: a lesão e
+a vinheta também ocupam as baixas frequências. O que o mosaico mostrou:
+
+| Variante | Resultado |
+|---|---|
+| FDA original, beta 0,05 (valor do artigo) | lesão destruída, vinheta do alvo impressa |
+| FDA original, beta 0,007-0,01 (quadrado 5x5), troca completa | manchas de cor fortes, lesão preta |
+| Mistura parcial (λ ≤ 0,3) | ainda escurece a lesão; com alvo de vinheta, a lesão vai a preto |
+| Amplitude em escala log, ganho ≤ 2 | idem |
+| FDA na crominância (RGB menos cinza) | não funciona: a FDA troca só a amplitude e a média da crominância pode ser negativa, o tom vai na direção errada |
+| FDA em RGB, devolvendo a luminância da origem | forma preservada, mas surgem **lesões azul-esverdeadas falsas** (azul é pista de melanoma) |
+| **FDA limitada: ganho por frequência entre 0,8 e 1,25** | variações plausíveis de tom e iluminação, lesão intacta |
+
+Ficou a **FDA limitada**: beta 0,01, em metade das imagens do batch, alvo = outra imagem do mesmo batch, mistura
+`λ ~ U(0, 1)`, amplitude de cada frequência limitada a [1/1,25, 1,25] vezes a original. A FDA original continua
+disponível (`--aug-fda-gain 0`) para comparação. A implementação em torch dá o mesmo resultado da numpy (±1 nível).
+
+Esse achado vale para o relatório: a hipótese "amplitude de baixa frequência = estilo" não se sustenta quando o
+objeto de interesse é grande e suave, como uma lesão de pele.
+
+### 3.3 Canais de frequência no modelo
+
+`FreqChannels` envolve qualquer modelo: calcula do cinza as bandas de detalhe de uma **wavelet de Haar sem
+decimação** (horizontal, vertical, diagonal) em 2 escalas, toma o **módulo** (energia local de alta frequência; um
+filtro linear a rede aprenderia sozinha, o módulo não) e soma ao RGB por uma convolução 1x1 **iniciada em zero**.
+O modelo começa idêntico ao pré-treinado (testado: mesma saída) e o treino decide quanto usar. Não mexe na
+primeira camada de cada arquitetura. O ganho esperado é incerto.
+
+### 3.4 Testes
+
+- `projeto_pdi`: 48 testes (FDA: identidade com λ = 0, cor média do alvo, estrutura da origem mantida, amplitude
+  alta preservada, ganho limitado, contraste da lesão mantido; pelos por frequência: linha fina e grossa, ignora
+  borda de lesão, pontos e rede, imagem sem candidatos, muitos candidatos, tamanhos não quadrados).
+- `classifier-ISIC2019-multilabel/tests`: 25 testes em CPU (máscara e FDA iguais às do numpy, FDA por amostra,
+  augmentation completa; FreqChannels começa idêntico, recebe gradiente, congelamento mantém só a cabeça, funciona
+  com idade, salva e carrega).
+- Smoke test de ponta a ponta (ISIC falso): `--prep pelos_freq`, `--aug-fda` (limitada e original),
+  `--freq-channels` com `--tta` e `--eval-only` (reproduz as mesmas métricas), todas juntas.
+
+Os testes expuseram dois defeitos, já corrigidos: `fftfreq(n) * n` dá 3,0000000000000004 e a máscara de baixas
+frequências perdia uma linha (agora com arredondamento); e o `cv.remap` falhava sem candidatos a pelo e com mais
+de 32767 (trocado por interpolação em numpy).
+
+## 4. Próximos passos
+
+1. Rodar o mosaico de novo com o código novo, no notebook com as imagens: conferir as colunas de pelos (v2 e
+   frequência) e a da FDA em imagens reais de 450 px (os testes acima foram em miniaturas).
 2. Etapa 1 (base): `efficientnet_b3 --binary --tta` e `--loss softmax --tta`.
 3. Etapa 2, uma mudança por vez contra a base, decidindo pela validação:
    `--prep vinheta`, `--prep pelos`, `--aug-cor 0.5`. Depois, as que ajudarem, juntas.
-4. Recorte da lesão: só volta se a segmentação melhorar (o mosaico mostra a caixa na 2ª coluna).
-5. Etapas 3 em diante do [plano](plano.md): frequência, resolução maior, ensembles.
+4. Etapa 3, também uma por vez: `--prep pelos_freq` (contra `--prep pelos`), `--aug-fda 0.01`, `--freq-channels`.
+5. Recorte da lesão: só volta se a segmentação melhorar (o mosaico mostra a caixa na 2ª coluna).
+6. Etapas 4 em diante do [plano](plano.md): resolução maior, CutMix/MixUp, EMA, ensembles.

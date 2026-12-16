@@ -99,9 +99,11 @@ Resultados e mudanças até aqui: ver [progresso.md](progresso.md).
 
 | Técnica | O que faz | Onde entra |
 |---|---|---|
-| FDA / mistura de amplitude | Troca as baixas frequências da amplitude da FFT entre imagens de fontes diferentes | augmentation (GPU) |
-| Pelos por filtragem em frequência | Remove estruturas finas e orientadas; comparar com o DullRazor | cache |
-| Wavelet ou FFT como canais extras | Entrada com bandas de frequência além do RGB | modelo (ganho incerto) |
+| FDA / mistura de amplitude | Troca as baixas frequências da amplitude da FFT entre imagens de fontes diferentes | augmentation (GPU), `--aug-fda 0.01` (versão limitada, ver progresso) |
+| Pelos por filtragem em frequência | Remove estruturas finas e orientadas; comparar com o DullRazor | cache, `--prep pelos_freq` |
+| Wavelet ou FFT como canais extras | Entrada com bandas de frequência além do RGB | modelo, `--freq-channels` (ganho incerto) |
+
+Código das três pronto e testado em 16/12/2026; falta treinar (ver [progresso.md](progresso.md)).
 
 A FDA é a principal aposta: ataca a diferença de estilo entre treino e teste, que é o problema central do ISIC-2019.
 

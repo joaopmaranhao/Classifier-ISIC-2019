@@ -43,6 +43,11 @@ python main.py --gpu 0 --models efficientnet_b3 --binary --prep pelos
 # cor: não é mais filtro do cache, é augmentation no treino (força aleatória até 0.5)
 python main.py --gpu 0 --models efficientnet_b3 --binary --aug-cor 0.5
 
+# Etapa 3: domínio da frequência
+python main.py --gpu 0 --models efficientnet_b3 --binary --prep pelos_freq      # pelos via FFT (alternativa a pelos)
+python main.py --gpu 0 --models efficientnet_b3 --binary --aug-fda 0.01         # FDA limitada (augmentation)
+python main.py --gpu 0 --models efficientnet_b3 --binary --freq-channels        # canais de Haar na entrada
+
 # confirmação com outra semente (o split treino/validação não muda)
 python main.py --gpu 0 --models efficientnet_b3 --binary --prep vinheta --seed 1
 
