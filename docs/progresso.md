@@ -1,6 +1,6 @@
 # Progresso do trabalho
 
-Última atualização: 16/12/2026.
+Última atualização: 16/12/2026 (tarde).
 
 Objetivo (ver [plano.md](plano.md)): superar os modelos de Villeneve no ISIC-2019. A meta principal é a
 classificação binária maligno (MEL, BCC, SCC) × benigno com **acurácia balanceada ≥ 0,90**; o melhor
@@ -173,7 +173,8 @@ Comparação nas 192 miniaturas do mosaico (indicativo, imagens ampliadas):
 
 Visualmente a versão por frequência é **mais conservadora**: quase não marca rede pigmentar (a v2 ainda deixa
 alguns tracinhos retos), pega os pelos finos e grossos, mas perde parte dos pelos curtos ou muito curvos. Custo:
-~160 ms por imagem (v2: ~40 ms), ~11 min para o dataset com 6 processos.
+~160 ms por imagem nesta máquina (v2: ~40 ms); outra medição deu ~300 ms, então conte com 10 a 20 min para o
+dataset com 6 processos.
 
 ### 3.2 FDA: a versão do artigo não serve para dermatoscopia
 
@@ -184,7 +185,7 @@ a vinheta também ocupam as baixas frequências. O que o mosaico mostrou:
 | Variante | Resultado |
 |---|---|
 | FDA original, beta 0,05 (valor do artigo) | lesão destruída, vinheta do alvo impressa |
-| FDA original, beta 0,007-0,01 (quadrado 5x5), troca completa | manchas de cor fortes, lesão preta |
+| FDA original, beta 0,007-0,01 (quadrado 5x5 a 7x7 em imagens de 300 px), troca completa | manchas de cor fortes, lesão preta |
 | Mistura parcial (λ ≤ 0,3) | ainda escurece a lesão; com alvo de vinheta, a lesão vai a preto |
 | Amplitude em escala log, ganho ≤ 2 | idem |
 | FDA na crominância (RGB menos cinza) | não funciona: a FDA troca só a amplitude e a média da crominância pode ser negativa, o tom vai na direção errada |
@@ -201,7 +202,8 @@ objeto de interesse é grande e suave, como uma lesão de pele.
 ### 3.3 Canais de frequência no modelo
 
 `FreqChannels` envolve qualquer modelo: calcula do cinza as bandas de detalhe de uma **wavelet de Haar sem
-decimação** (horizontal, vertical, diagonal) em 2 escalas, toma o **módulo** (energia local de alta frequência; um
+decimação** (horizontal, vertical, diagonal) em 2 escalas (a 2ª escala sai da aproximação passa-baixa da 1ª,
+corrigido em 16/12, ver 5.1), toma o **módulo** (energia local de alta frequência; um
 filtro linear a rede aprenderia sozinha, o módulo não) e soma ao RGB por uma convolução 1x1 **iniciada em zero**.
 O modelo começa idêntico ao pré-treinado (testado: mesma saída) e o treino decide quanto usar. Não mexe na
 primeira camada de cada arquitetura. O ganho esperado é incerto.
@@ -221,13 +223,118 @@ Os testes expuseram dois defeitos, já corrigidos: `fftfreq(n) * n` dá 3,000000
 frequências perdia uma linha (agora com arredondamento); e o `cv.remap` falhava sem candidatos a pelo e com mais
 de 32767 (trocado por interpolação em numpy).
 
-## 4. Próximos passos
+## 4. Mosaico v2: filtros novos em imagens reais (16/12/2026)
 
-1. Rodar o mosaico de novo com o código novo, no notebook com as imagens: conferir as colunas de pelos (v2 e
-   frequência) e a da FDA em imagens reais de 450 px (os testes acima foram em miniaturas).
-2. Etapa 1 (base): `efficientnet_b3 --binary --tta` e `--loss softmax --tta`.
-3. Etapa 2, uma mudança por vez contra a base, decidindo pela validação:
-   `--prep vinheta`, `--prep pelos`, `--aug-cor 0.5`. Depois, as que ajudarem, juntas.
-4. Etapa 3, também uma por vez: `--prep pelos_freq` (contra `--prep pelos`), `--aug-fda 0.01`, `--freq-channels`.
-5. Recorte da lesão: só volta se a segmentação melhorar (o mosaico mostra a caixa na 2ª coluna).
-6. Etapas 4 em diante do [plano](plano.md): resolução maior, CutMix/MixUp, EMA, ensembles.
+Mesmas 192 imagens do mosaico v1, agora em 450 px reais, com a máscara de pelos v2 (`data/mosaicos/v2/`).
+
+| | máscara v1 | máscara v2 |
+|---|---:|---:|
+| fração mediana marcada | 6,0% | 0,2% |
+| imagens com > 10% marcado | 72 | 7 |
+| imagens sem nada marcado | 5 | 85 |
+
+- Os pelos de verdade continuam saindo bem.
+- Sobram falsos positivos em **texturas densas**: feixes de segmentos retos cruzados ("estrelas") sobre pontos,
+  crostas e escamas. Ex.: ISIC_0027238 (MEL, pontos e mancha escura borrados), ISIC_0061243 (SCC, crosta
+  borrada), ISIC_0067075 (SCC, área de escamas vira mancha branca). No SCC, 33% das imagens têm mais de 3%
+  marcado.
+- Dois critérios extras foram testados para separar estrela de pelo (número de direções, densidade do
+  componente) e nenhum separou bem.
+- O `pelos_freq` trata esses casos corretamente. **Recomendação: usar `pelos_freq` no lugar de `pelos`.**
+- Recorte da lesão (fora do pipeline): nenhum recorte abaixo de 0,7 do lado. Cor suave: ganhos entre 0,86 e 1,26.
+
+## 5. Validação da etapa 3 e treino de 16/12
+
+### 5.1 Revisão independente da etapa 3
+
+Um subagente revisou o código contra os docs, rodou os testes e escreveu verificações próprias. Nenhum bug grave.
+Conferidos e corretos: simetria da máscara de baixas frequências (a FFT inversa sai real), numpy e torch iguais
+(±1 nível), a FDA nunca usa a própria imagem como alvo, `--aug-fda-gain 0` vira a FDA original de ponta a ponta,
+orientação e sinal do log-Gabor, `FreqChannels` começa idêntico e congela certo.
+
+Corrigido depois da revisão:
+
+| Problema | Correção |
+|---|---|
+| `FreqChannels`: o nível 2 aplicava o Haar dilatado direto no cinza (não era à trous; cego a período 2, igual para 4 e 8) | cascata passa-baixa de verdade; teste com listras de período 2 e 8 |
+| `--aug-fda-gain` entre 0 e 1 virava um escurecimento fixo, sem erro | `main.py` recusa; `fda`/`amplitude_mix` dão erro com ganho < 1 |
+| `--prep pelos pelos_freq` rodava os dois em sequência | `main.py` e `filter.apply` recusam |
+| mosaico calculava a máscara por frequência duas vezes | `filter.inpaint(img, mascara)` reaproveita a máscara |
+| docs: custo do `pelos_freq`, tamanho do quadrado da FDA, calibração em 2 escalas | textos ajustados |
+
+### 5.2 Treino de 16/12 (`_tmp_vinheta_pelos`): empate com a base
+
+`isic2019_snapshot_2026-12-16_1434.html`, multilabel (8 classes), mesmos 7 modelos e mesmas configurações de
+treino das bases. Média dos 7 modelos no teste:
+
+| | Sem filtro (12/12) | 4 filtros (15/12) | vinheta + pelos (16/12) |
+|---|---:|---:|---:|
+| bAcc macro, limiar de Youden | 0,841 | 0,832 | 0,839 |
+| bAcc macro, limiar 0,5 | 0,833 | 0,818 | 0,824 |
+| AUC macro | 0,922 | 0,913 | 0,921 |
+| mAP | 0,613 | 0,594 | 0,618 |
+| bAcc multiclasse (argmax) | 0,607 | 0,588 | 0,608 |
+
+- Melhorou em relação aos 4 filtros, mas **empatou com a base**. A queda que aparece no convnext_tiny (bAcc
+  0,849 → 0,837) vem do limiar: a AUC dele subiu (0,926 → 0,933).
+- Os modelos se movem em direções opostas (bAcc multiclasse: convnext_tiny −0,035, vit_b_16 +0,020) e nenhuma
+  classe piora em mais de 5 dos 7. É o tamanho do ruído de um treino só (erro do teste ±0,004; entre treinos,
+  ±0,01 é comum).
+- Indício fraco do problema das "estrelas": AUC de AK −0,008 na média (−0,03 em dois modelos), não consistente.
+- **Os modelos memorizam cedo**: perda de treino final 0,03-0,17, perda de validação mínima nas épocas 5-7, melhor
+  checkpoint entre as épocas 10 e 18. Sinal de que regularização (MixUp, EMA) pode ajudar.
+- **Atenção: as execuções de 15/12 e 16/12 não usaram a branch `pdi`.** O `run` delas não tem as chaves que o
+  nosso `main.py` grava (`binary`, `prep`, `tta`, `split_seed`) e o nome `_tmp_...` não é gerado pelo nosso código.
+  Não dá para saber qual versão da máscara de pelos foi usada, e provavelmente não há `preds.npz`. Daqui em diante
+  os treinos seguem [instrucoes_treino.md](instrucoes_treino.md).
+
+Conclusão: pré-processamento remove coisas que a rede pré-treinada já aprende a ignorar; no melhor caso é neutro.
+O [plano](plano.md) foi reordenado (seção "Prioridades") para as alavancas que podem render pontos de verdade.
+
+## 6. Prioridades 1-7 do plano: código (16/12/2026)
+
+| # | Prioridade | O que foi feito | Opção |
+|---|---|---|---|
+| 1 | Binário a partir das 8 classes | `evaluate.py`: soma (padrão) ou máximo das malignas | `--score sum/max` |
+| 2 | Medir o ruído | bootstrap pareado (IC 95% e P(melhor) contra a 1ª execução); `--seed` já existia | `--bootstrap 2000` |
+| 3 | TTA + ensemble | seleção gulosa na validação; média por postos para misturar binário e 8 classes | `--greedy --rank` |
+| 4 | Softmax | já existia | `--loss softmax` |
+| 5 | Regularização | MixUp, CutMix, label smoothing, apagamento aleatório, EMA dos pesos | `--mixup 0.2 --cutmix 1 --label-smoothing 0.1 --erase 0.25 --ema 0.999` |
+| 6 | Pesos ImageNet-22k | 4 modelos do `timm` | `--models convnext_tiny_22k swin_t_22k convnext_small_22k efficientnet_v2_s_21k` |
+| 7 | Etapa 3 | correções da revisão (5.1) | (já existiam) |
+
+Detalhes que importam:
+
+- **MixUp/CutMix** misturam a imagem, os rótulos (multi-hot ou one-hot viram suaves) e a idade (`--embedd`) com o
+  mesmo `lam ~ Beta(α, α)`; no CutMix, `lam` é corrigido para a área de fato colada. Com os dois ligados, cada batch
+  sorteia um. `--mix-prob` controla a fração de batches misturados.
+- **Softmax com rótulos suaves**: a perda ficou `Σ v_i CE_i / Σ v_i`, com `v_i` o peso da classe verdadeira. Com
+  rótulos one-hot é exatamente a `cross_entropy(weight=...)` de antes (testado).
+- **Label smoothing** só no treino: BCE com alvo `y(1-ε) + ε/2`, softmax com `y(1-ε) + ε/C`. A perda de validação
+  não muda, então continua comparável. A perda de **treino** com MixUp/smoothing fica mais alta: não compare com a
+  de execuções antigas.
+- **EMA**: média móvel de pesos e buffers do BatchNorm, com aquecimento `d = min(decay, (1+n)/(10+n))`. Validação,
+  checkpoint e avaliação final usam a média. `--eval-only` reproduz as métricas (testado).
+- **Apagamento aleatório**: um retângulo de 2-20% da área vira 0 (a média, depois da normalização), com
+  probabilidade P por imagem.
+- **Modelos 22k**: `timm` (só para esses modelos; `pip install timm`), pesos baixados do Hugging Face na 1ª vez.
+  O `efficientnet_v2_s_21k` usa normalização 0,5/0,5: um módulo `Renorm` converte a entrada. Resolução: 224 px, e
+  300 px no `efficientnet_v2_s_21k` (a de treino dos pesos; igual à do `efficientnet_b3`). Funcionam com
+  `--embedd`, `--freq-channels`, congelamento e TTA.
+- A resolução maior (384-448 px) ficou de fora por decisão de 16/12.
+
+Testes: `projeto_pdi` 57, `classifier-ISIC2019-multilabel` 43 (18 novos em `tests/test_treino.py`). Smoke test de
+ponta a ponta no ISIC falso (CPU): todas as opções novas juntas, com `--tta`; `--eval-only` reproduz as métricas
+com EMA; softmax + MixUp; binário + idade + CutMix; `convnext_tiny_22k` binário; `efficientnet_v2_s_21k` com
+`--prep vinheta pelos_freq --aug-fda 0.01 --freq-channels`; o `evaluate.py` lê e combina as saídas binárias e de
+8 classes. Sem GPU nem imagens reais aqui, então ganho de verdade só no notebook.
+
+## 7. Próximos passos
+
+Os comandos, na ordem, estão em [instrucoes_treino.md](instrucoes_treino.md) (cada fase numa pasta própria). Resumo:
+
+1. Sem GPU: `preds.npz` das execuções de 12/12 (ou `--eval-only` delas) → binário a partir das 8 classes.
+2. Base binária com 2 sementes: `--binary` contra 8 classes binarizadas, `--loss softmax`.
+3. Regularização (`--mixup`, `--ema`, ...) e pesos 22k, uma mudança por vez contra a base.
+4. Etapa 3 (`pelos_freq`, FDA, canais de frequência) sobre a melhor configuração.
+5. Ensemble guloso dos melhores, com TTA; teste uma vez só, no fim.

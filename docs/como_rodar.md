@@ -1,5 +1,8 @@
 # Como rodar os experimentos
 
+A ordem dos treinos, fase a fase, está em [instrucoes_treino.md](instrucoes_treino.md). Aqui ficam a instalação e
+os comandos avulsos.
+
 ## No notebook com GPU
 
 Precisa dos dois repositórios lado a lado (ou de `PDI_SRC=/caminho/projeto_pdi/src`):
@@ -48,6 +51,11 @@ python main.py --gpu 0 --models efficientnet_b3 --binary --prep pelos_freq      
 python main.py --gpu 0 --models efficientnet_b3 --binary --aug-fda 0.01         # FDA limitada (augmentation)
 python main.py --gpu 0 --models efficientnet_b3 --binary --freq-channels        # canais de Haar na entrada
 
+# Etapa 4: regularização e pesos ImageNet-22k (pip install timm)
+python main.py --gpu 0 --models efficientnet_b3 --binary --mixup 0.2 --label-smoothing 0.1 --ema 0.999
+python main.py --gpu 0 --models efficientnet_b3 --binary --cutmix 1.0 --erase 0.25
+python main.py --gpu 0 --models convnext_tiny_22k swin_t_22k efficientnet_v2_s_21k --binary
+
 # confirmação com outra semente (o split treino/validação não muda)
 python main.py --gpu 0 --models efficientnet_b3 --binary --prep vinheta --seed 1
 
@@ -74,7 +82,20 @@ uv run python -m projeto_pdi.evaluate outputs/a outputs/b              # só val
 uv run python -m projeto_pdi.evaluate outputs/a outputs/b --ensemble   # mais a média das execuções
 uv run python -m projeto_pdi.evaluate outputs/a --tta                  # previsões com TTA
 uv run python -m projeto_pdi.evaluate outputs/a --test                 # só na configuração final
+uv run python -m projeto_pdi.evaluate outputs/a --score max            # 8 classes: máximo das malignas (padrão: soma)
+uv run python -m projeto_pdi.evaluate outputs/* --greedy --rank        # ensemble escolhido na validação, por postos
+uv run python -m projeto_pdi.evaluate outputs/base outputs/x --bootstrap 2000   # IC 95% e diferença pareada
 ```
+
+- Execuções binárias (`--binary`) e de 8 classes podem ser comparadas e combinadas: as imagens AK saem das de 8
+  classes, então as duas têm as mesmas imagens. Para combiná-las, use `--rank`, porque as probabilidades das duas
+  não estão na mesma escala.
+- No `--bootstrap`, a primeira execução é a referência. `dAUC`/`dbAcc` são intervalos de 95% da diferença para ela,
+  e `P(melhor)` é a fração de reamostragens em que a bAcc ficou acima da referência. Só considere ganho real com
+  P(melhor) ≥ 0,95, repetido com outra semente.
+- As execuções multilabel antigas também servem: o `preds.npz` delas dá o escore binário sem treinar. Se uma
+  execução não tiver `preds.npz` (anterior à branch `pdi`), rode `main.py --eval-only` com o mesmo modelo e as mesmas
+  opções: ele carrega o `best.pt` e salva as previsões.
 
 Atenção: o `main.py` continua calculando e mostrando as métricas de teste em toda execução. As decisões devem ser
 tomadas pela validação.

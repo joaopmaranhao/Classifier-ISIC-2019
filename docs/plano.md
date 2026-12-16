@@ -36,12 +36,36 @@ os **pesos treinados (`best.pt`)**, que ficam fora do git (`*.pt` e `outputs/` e
 - Toda comparação binária usa o mesmo teste: as 5.817 imagens sem AK e sem UNK.
 - Diferenças menores que cerca de 1 ponto podem ser ruído.
 
+## Prioridades (revisadas em 16/12/2026)
+
+O treino multilabel de 16/12 com `vinheta pelos` empatou com a base sem filtro (bAcc macro 0,839 contra 0,841, AUC
+0,921 contra 0,922, média de 7 modelos, snapshot `docs/html/isic2019_snapshot_2026-12-16_1434.html`). Pré-processamento sozinho não leva a 0,90:
+remove coisas que a rede pré-treinada já aprende a ignorar. A etapa 3 deve render de 0 a 1 ponto. Para um salto de
+AUC 0,911 → ~0,965 é preciso somar alavancas de 1 a 3 pontos cada. Ordem, do mais barato ao mais caro:
+
+| # | O que | Ganho esperado* | Custo | Onde |
+|---|---|---|---|---|
+| 1 | Binário a partir das 8 classes (P(MEL)+P(BCC)+P(SCC)), a partir dos `preds.npz` já salvos | 1–2 pontos | zero de GPU | `evaluate.py` |
+| 2 | Medir o ruído: mesma configuração com 2–3 sementes + bootstrap pareado | — (é o que diz se 1 ponto é real) | 2–3 treinos | `--seed`, `evaluate.py --bootstrap` |
+| 3 | TTA + combinação de 3–5 modelos diferentes, escolhida na validação | 1–2 pontos | só inferência | `--tta`, `evaluate.py --greedy` |
+| 4 | `--loss softmax` nas 8 classes (cada imagem tem uma classe só) | 0,5–1 ponto | 1 bateria | já existe |
+| 5 | MixUp/CutMix, label smoothing, EMA dos pesos | 0,5–1 ponto | código + 1 bateria | etapa 4 |
+| 6 | Pesos ImageNet-22k (`timm`: ConvNeXt, EfficientNetV2) | 1–2 pontos | código + 1 bateria | `factory.py` |
+| 7 | Etapa 3 (FDA, `pelos_freq`, canais de frequência) | 0–1 ponto | 1 bateria por técnica | pronta |
+| — | Resolução 384–448 px | 1–3 pontos | treino ~3× mais lento | **adiada** (decisão de 16/12) |
+| — | Metadados (idade, sexo, local) | 1–3 pontos | fora do escopo de PDI | etapa 6, à parte |
+
+\* Estimativas pela literatura do ISIC, não medidas nossas. Meta realista com 1–6: 0,86–0,88.
+
+Código de 1 a 7 pronto e testado em 16/12 ([progresso.md](progresso.md), seção 6). Ordem dos treinos e comandos:
+[instrucoes_treino.md](instrucoes_treino.md).
+
 ## Hardware e divisão do trabalho
 
 | Máquina | Recursos | Uso |
 |---|---|---|
 | Desk de JP | sem GPU, 8 núcleos, 15 GB de RAM, ~18 GB livres em disco | código, testes, filtros em amostras, análise das previsões salvas |
-| Notebook de Lorenzo | RTX 3050 Ti 16 GB, Ryzen 7 | cache, treino e inferência |
+| Notebook de Lorenzo | RTX 5060 Ti 16 GB, Ryzen 7 | cache, treino e inferência |
 
 Regras para gastar pouco tempo de GPU:
 1. **Pré-processamento fixo vai no cache**, feito uma vez. A pipeline dele já decodifica cada JPEG uma vez e grava
@@ -76,11 +100,14 @@ Regras para gastar pouco tempo de GPU:
 
 Modelo da bateria: **efficientnet_b3** ou **convnext_tiny** (médios e rápidos).
 
-- [ ] Binário direto, como está hoje (reprodução).
-- [ ] Multiclasse com softmax → escore binário.
+- [ ] Binário direto, como está hoje (reprodução): `--binary`.
+- [ ] Multiclasse → escore binário. Primeiro sem GPU, com os `preds.npz` das execuções de 12/12 e 16/12
+      (`evaluate.py`, soma e máximo das malignas). Se a execução de 12/12 for anterior à nossa branch e não tiver
+      `preds.npz`, gerar com `--eval-only` a partir do `best.pt` (só inferência). Depois, `--loss softmax`.
 - [ ] (Opcional) duas cabeças, 8 classes + binária, treinadas juntas.
 
-A melhor das três vira a base das etapas seguintes.
+A melhor das três vira a base das etapas seguintes. Cada uma com 2 sementes, comparadas com
+`evaluate.py --bootstrap`.
 
 ### Etapa 2: pré-processamento (PDI)
 
@@ -93,7 +120,8 @@ Uma técnica por vez contra a base.
 | Remoção de pelos (DullRazor) | Black-hat morfológico + inpainting | Pelos encobrem a textura da lesão | cache (máscara refeita, v2) |
 | Recorte da lesão | Segmenta, centraliza e amplia | Lesões pequenas perdem detalhe em 224 px | fora por enquanto |
 
-Resultados e mudanças até aqui: ver [progresso.md](progresso.md).
+Resultados e mudanças até aqui: ver [progresso.md](progresso.md). Em 16/12, `vinheta pelos` (v2) empatou com a base
+no multilabel: a técnica fica, mas não é ela que traz o ganho.
 
 ### Etapa 3: domínio da frequência
 
@@ -105,18 +133,24 @@ Resultados e mudanças até aqui: ver [progresso.md](progresso.md).
 
 Código das três pronto e testado em 16/12/2026; falta treinar (ver [progresso.md](progresso.md)).
 
-A FDA é a principal aposta: ataca a diferença de estilo entre treino e teste, que é o problema central do ISIC-2019.
+A FDA ataca a diferença de estilo entre treino e teste, mas a versão que preserva a lesão é fraca (ganho ≤ ×1,25)
+e fica perto de um aumento de cor. Expectativa revisada em 16/12: 0 a 1 ponto. Entra como parte de PDI do trabalho,
+testada depois das prioridades 1–4, no modo binário.
 
 ### Etapa 4: treino
 
-- [ ] Resolução 384–448 px (cache maior).
-- [ ] CutMix/MixUp, label smoothing, EMA dos pesos.
-- [ ] TTA na inferência.
+- [x] TTA na inferência (`--tta`, pronto na etapa 0).
+- [x] CutMix/MixUp, label smoothing, EMA dos pesos, apagamento aleatório (`--mixup`, `--cutmix`, `--label-smoothing`,
+      `--ema`, `--erase`); falta treinar.
+- [x] Pesos ImageNet-22k via `timm` (`convnext_tiny_22k`, `swin_t_22k`, `convnext_small_22k`,
+      `efficientnet_v2_s_21k`); falta treinar.
+- [ ] Resolução 384–448 px: **adiada** por decisão de 16/12 (custo de GPU). O cache de 450 px já permitiria.
 
 ### Etapa 5: combinação
 
 - [ ] Média das probabilidades de 3 a 5 modelos diferentes (ex.: efficientnet, convnext, swin), com TTA.
-- [ ] Feita na nossa máquina, a partir das probabilidades salvas.
+- [x] Feita na nossa máquina, a partir das probabilidades salvas: `evaluate.py --ensemble`, `--greedy` (seleção
+      gulosa na validação) e `--rank` (média dos postos, para misturar execuções binárias e de 8 classes).
 
 ### Etapa 6 (separada): metadados
 
@@ -128,4 +162,6 @@ imagem. Fica como experimento à parte.
 - Toda decisão é tomada pela validação.
 - O teste é rodado **uma vez**, no fim, com a configuração final.
 - Toda técnica é comparada com a base no mesmo modelo, resolução e sementes.
+- Diferença só conta se o bootstrap pareado (`evaluate.py --bootstrap 2000`) der P(melhor) ≥ 0,95 e se repetir
+  com outra semente.
 - Uma técnica que não ajuda também entra no relatório.
