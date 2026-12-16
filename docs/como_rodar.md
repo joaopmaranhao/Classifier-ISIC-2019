@@ -36,11 +36,15 @@ python main.py --gpu 0 --models efficientnet_b3 --epochs 1 --subset 200 --out-di
 python main.py --gpu 0 --models efficientnet_b3 --binary --tta
 python main.py --gpu 0 --models efficientnet_b3 --loss softmax --tta
 
-# Etapa 2: um filtro por vez (opções: vinheta lesao pelos cor), sobre a base escolhida
-python main.py --gpu 0 --models efficientnet_b3 --binary --prep cor
+# Etapa 2: um filtro por vez (opções: vinheta pelos), sobre a base escolhida
+python main.py --gpu 0 --models efficientnet_b3 --binary --prep vinheta
+python main.py --gpu 0 --models efficientnet_b3 --binary --prep pelos
+
+# cor: não é mais filtro do cache, é augmentation no treino (força aleatória até 0.5)
+python main.py --gpu 0 --models efficientnet_b3 --binary --aug-cor 0.5
 
 # confirmação com outra semente (o split treino/validação não muda)
-python main.py --gpu 0 --models efficientnet_b3 --binary --prep cor --seed 1
+python main.py --gpu 0 --models efficientnet_b3 --binary --prep vinheta --seed 1
 
 # reavaliar um best.pt já salvo, sem treinar
 python main.py --gpu 0 --models efficientnet_b3 --binary --eval-only --tta
@@ -49,9 +53,10 @@ python main.py --gpu 0 --models efficientnet_b3 --binary --eval-only --tta
 - Montar o cache **com filtros** é o passo lento: os filtros são código de CPU (numpy/OpenCV, sem versão para
   GPU), então rodam em vários processos (`--prep-workers`, padrão: núcleos − 2); a decodificação e o
   redimensionamento continuam na GPU. É feito uma vez por combinação de filtros. O cache sem filtros não muda.
-- Cada variante vai para a própria pasta (ex.: `outputs/efficientnet_b3_binario_cor_s1`).
+- Cada variante vai para a própria pasta (ex.: `outputs/efficientnet_b3_binario_vinheta_s1`).
 - Cada combinação de filtros gera um cache novo de ~20 GB. Apague os que não for usar.
-- Se o código de um filtro mudar, use `--rebuild-cache`.
+- O nome do cache leva a versão dos filtros (`filter.VERSION`, ex.: `train_450_vinheta_v2.npy`): quando o código
+  de um filtro muda, a versão sobe e o cache é refeito sozinho. Os caches antigos (sem `_v2`) podem ser apagados.
 - `--eval-only` só dá validação limpa para pesos treinados com este mesmo split. Pesos do
   `classifier-ISIC2019` (binário) usaram outra separação: neles, só o teste vale.
 

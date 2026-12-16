@@ -62,10 +62,10 @@ def test_remove_hair_keeps_lesion_and_dots():
 
 
 def test_crop_lesion_centers_on_lesion():
-    img = lesion(center=(130, 300), radius=50)
+    img = lesion(center=(450, 550), radius=60, h=1000, w=1000)
     out = f.crop_lesion(img)
     h, w = out.shape[:2]
-    assert h == w < 450
+    assert h == w < 1000
     ys, xs = np.nonzero(out[..., 0] < 150)
     assert abs(xs.mean() - w / 2) < 6 and abs(ys.mean() - h / 2) < 6
 
@@ -77,7 +77,7 @@ def test_crop_lesion_without_lesion_unchanged():
 
 def test_apply_respects_stage_and_rejects_unknown():
     img = vignette()
-    assert f.apply(img, ["cor"], f.GEOMETRIC) is img
+    assert f.apply(img, ["pelos"], f.GEOMETRIC) is img
     assert f.apply(img, ["vinheta"], f.GEOMETRIC).shape != img.shape
     with pytest.raises(ValueError):
         f.apply(img, ["vinhetta"], f.PIXEL)
@@ -111,3 +111,64 @@ def test_hair_removed_after_lesion_crop():
     cv.line(img, (150, 120), (650, 480), (20, 20, 20), 3)
     zoomed = cv.resize(f.crop_lesion(img), (450, 450), interpolation=cv.INTER_AREA)
     assert f.hair_mask(zoomed).mean() / 255 > 0.01
+
+
+def network(img, center=(225, 225), radius=110, n=450, seed=0):
+    """Rede pigmentar sintética: traços escuros curtos (8-16 px) em direções aleatórias num disco.
+
+    Com densidade muito maior (n=900, o disco quase todo coberto) alinhamentos por acaso já passam como pelo
+    (~1% da imagem): é o limite conhecido do critério de segmento reto.
+    """
+    rng = np.random.default_rng(seed)
+    for _ in range(n):
+        r, t = radius * np.sqrt(rng.random()), 2 * np.pi * rng.random()
+        x, y = center[0] + r * np.cos(t), center[1] + r * np.sin(t)
+        a, length = np.pi * rng.random(), rng.uniform(8, 16)
+        dx, dy = length / 2 * np.cos(a), length / 2 * np.sin(a)
+        cv.line(img, (round(x - dx), round(y - dy)), (round(x + dx), round(y + dy)), (70, 45, 40), 2)
+    return img
+
+
+def test_hair_mask_ignores_pigment_network():
+    img = network(lesion(radius=110))
+    assert (f.hair_mask(img) > 0).mean() < 0.005
+
+
+def test_hair_mask_finds_hair_over_network():
+    img = network(lesion(radius=110))
+    cv.line(img, (10, 60), (440, 400), (25, 20, 20), 3)
+    mask = f.hair_mask(img) > 0
+    assert mask[60:400, 10:440].any()
+    assert 0.005 < mask.mean() < 0.03
+
+
+def test_hair_mask_gives_up_when_too_much_is_marked():
+    img = skin()
+    for y in range(10, 440, 8):
+        cv.line(img, (0, y), (449, y), (30, 20, 20), 3)
+    assert not f.hair_mask(img, max_frac=0.15).any()
+    assert f.hair_mask(img, max_frac=1.0).any()
+
+
+def test_shades_of_gray_strength():
+    img = np.random.default_rng(2).integers(40, 160, (64, 64, 3)).astype(np.uint8)
+    img[..., 0] += 80
+    assert np.array_equal(f.shades_of_gray(img, strength=0), img)
+    full, half = f.shades_of_gray(img).mean((0, 1)), f.shades_of_gray(img, strength=0.5).mean((0, 1))
+    assert np.allclose(half, (full + img.mean((0, 1))) / 2, atol=1.5)
+
+
+def test_crop_lesion_keeps_scale_for_small_lesion():
+    img = lesion(radius=20)
+    assert f.crop_lesion(img).shape[0] >= 0.7 * 450 - 1
+
+
+def test_crop_lesion_prefers_lesion_over_dark_edge_strip():
+    img = lesion(center=(200, 225), radius=40)
+    img[:, 400:] = (60, 40, 60)  # faixa escura na borda, maior que a lesão
+    box = f.segment_lesion(img)
+    assert box is not None and box[0] < 300
+
+
+def test_pipeline_has_only_vignette_and_hair():
+    assert f.FILTERS == ("vinheta", "pelos")

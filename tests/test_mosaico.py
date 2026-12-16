@@ -17,7 +17,7 @@ def fake_isic(root, n=4):
         img = np.zeros((600, 800, 3), np.uint8)
         cv.circle(img, (400, 300), 290, (140, 160, 200), -1)
         cv.circle(img, (400, 300), 80, (50, 60, 90), -1)
-        cv.line(img, (150, 120), (650, 480), (20, 20, 20), 3)
+        cv.line(img, (150, 120), (650, 480), (20, 20, 20), 5)  # ~4 px no cache, como no ISIC
         cv.imwrite(str(d / f"im{i}.jpg"), img)
         rows.append([f"im{i}", *[1.0 if k == i % 2 else 0.0 for k in range(8)], 0.0])
     with open(root / "train" / "ISIC_2019_Training_GroundTruth.csv", "w", newline="") as fh:

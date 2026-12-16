@@ -88,10 +88,12 @@ Uma técnica por vez contra a base.
 
 | Técnica | O que faz | Por que pode ajudar | Onde entra |
 |---|---|---|---|
-| Shades of Gray | Normaliza o iluminante de cada imagem | Imagens de vários hospitais e câmeras; o vencedor do ISIC-2019 usou | cache |
+| Shades of Gray | Normaliza o iluminante de cada imagem | Imagens de vários hospitais e câmeras; o vencedor do ISIC-2019 usou | ~~cache~~ → augmentation (`--aug-cor 0.5`) |
 | Corte da vinheta | Detecta o círculo preto do dermatoscópio e recorta | Evita o atalho "borda preta = hospital X" | cache |
-| Remoção de pelos (DullRazor) | Black-hat morfológico + inpainting | Pelos encobrem a textura da lesão | cache |
-| Recorte da lesão | Segmenta, centraliza e amplia | Lesões pequenas perdem detalhe em 224 px | cache |
+| Remoção de pelos (DullRazor) | Black-hat morfológico + inpainting | Pelos encobrem a textura da lesão | cache (máscara refeita, v2) |
+| Recorte da lesão | Segmenta, centraliza e amplia | Lesões pequenas perdem detalhe em 224 px | fora por enquanto |
+
+Resultados e mudanças até aqui: ver [progresso.md](progresso.md).
 
 ### Etapa 3: domínio da frequência
 
