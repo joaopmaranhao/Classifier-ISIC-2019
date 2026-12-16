@@ -170,5 +170,66 @@ def test_crop_lesion_prefers_lesion_over_dark_edge_strip():
     assert box is not None and box[0] < 300
 
 
-def test_pipeline_has_only_vignette_and_hair():
-    assert f.FILTERS == ("vinheta", "pelos")
+def test_pipeline_filters():
+    assert f.FILTERS == ("vinheta", "pelos", "pelos_freq")
+
+
+# ----------------------------------------------------------------------------- pelos no domínio da frequência
+def test_hair_freq_erases_thin_dark_line():
+    img = skin()
+    cv.line(img, (20, 30), (420, 400), (30, 20, 20), 3)
+    out = f.remove_hair_freq(img)
+    assert np.abs(out.astype(int) - skin()).mean() < 0.1 * np.abs(img.astype(int) - skin()).mean()
+
+
+def test_hair_freq_finds_thick_hair():
+    img = skin()
+    cv.line(img, (20, 400), (430, 60), (40, 30, 30), 7)
+    assert (f.hair_mask_freq(img) > 0).mean() > 0.01
+
+
+def test_hair_freq_ignores_lesion_edge_and_dots():
+    img = lesion(radius=110)
+    cv.circle(img, (60, 60), 4, (30, 20, 20), -1)
+    assert not f.hair_mask_freq(img).any()
+
+
+def test_hair_freq_ignores_pigment_network():
+    assert not f.hair_mask_freq(network(lesion(radius=110))).any()
+
+
+def test_hair_freq_finds_hair_over_network():
+    img = network(lesion(radius=110))
+    cv.line(img, (10, 60), (440, 400), (25, 20, 20), 3)
+    mask = f.hair_mask_freq(img) > 0
+    assert 0.005 < mask.mean() < 0.03
+
+
+def test_hair_freq_without_candidates():
+    # imagem sem nenhum candidato a pelo (regressão: falhava no remap com lista vazia)
+    for img in (skin(), np.zeros((450, 450, 3), np.uint8), np.full((450, 450, 3), 255, np.uint8)):
+        assert not f.hair_mask_freq(img).any()
+        assert np.array_equal(f.remove_hair_freq(img), img)
+
+
+def test_hair_freq_many_candidates():
+    # muitos candidatos (regressão: o remap do OpenCV limitava o mapa a 32767 pontos)
+    img = skin()
+    for y in range(10, 440, 8):
+        cv.line(img, (0, y), (449, y), (30, 20, 20), 3)
+    assert not f.hair_mask_freq(img, max_frac=0.15).any()  # cobre demais: desiste
+    assert (f.hair_mask_freq(img, max_frac=1.0) > 0).mean() > 0.15
+
+
+def test_hair_freq_non_square_and_other_sizes():
+    for h, w in ((300, 400), (600, 450)):
+        img = skin(h, w)
+        cv.line(img, (10, 10), (w - 10, h - 10), (30, 20, 20), max(2, round(3 * min(h, w) / 450)))
+        assert f.hair_mask_freq(img).shape == (h, w)
+        assert (f.hair_mask_freq(img) > 0).mean() > 0.003
+
+
+def test_hair_freq_via_apply():
+    img = skin()
+    cv.line(img, (20, 30), (420, 400), (30, 20, 20), 3)
+    assert not np.array_equal(f.apply(img, ["pelos_freq"], f.PIXEL), img)
