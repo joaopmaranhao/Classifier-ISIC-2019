@@ -115,3 +115,14 @@ def test_main_runs_end_to_end(tmp_path, capsys):
             + ["--ensemble", "--greedy", "--rank", "--bootstrap", "50", "--test"])
     out = capsys.readouterr().out
     assert "ensemble guloso (postos)" in out and "bootstrap (test" in out
+
+
+def test_other_scores(tmp_path):
+    y = np.eye(8)[[0]]
+    p = np.array([[0.5, 0.2, 0.5, 0.9, 0.2, 0.0, 0.0, 0.0]])  # sigmoides (não somam 1)
+    save(tmp_path / "a.npz", CLASSES, y, p, "sigmoid")
+    f = str(tmp_path / "a.npz")
+    assert ev.load(f, "val", score="raw")["img0"][1] == pytest.approx(1.0)
+    assert ev.load(f, "val", score="noisyor")["img0"][1] == pytest.approx(0.75)
+    # benignas: NV, BKL, DF, VASC (AK fica fora das duas somas)
+    assert ev.load(f, "val", score="logratio")["img0"][1] == pytest.approx(np.log(1 + 1e-6) - np.log(0.4 + 1e-6))

@@ -8,7 +8,8 @@
 
 O limiar é o de Youden da validação; o mesmo limiar é usado no teste. Imagens AK ficam de fora.
 
-Execuções de 8 classes viram binárias pelo escore de maligno: soma (padrão) ou máximo de MEL, BCC e SCC.
+Execuções de 8 classes viram binárias pelo escore de maligno de MEL, BCC e SCC: soma normalizada (padrão),
+máximo, soma bruta (raw), noisy-OR ou log(malignas) - log(benignas) (logratio).
 Execuções binárias (--binary) e de 8 classes podem ser misturadas no ensemble; com --rank a média é feita
 sobre os postos (percentis), o que evita que uma execução com probabilidades mais espalhadas domine.
 """
@@ -36,15 +37,22 @@ def load(path, split, tta=False, score="sum"):
         label, s = y[:, 0], p[:, 0]
     else:
         cols = [classes.index(c) for c in MALIGNANT]
+        benign = [k for k, c in enumerate(classes) if c not in MALIGNANT and c != "AK"]
         if "AK" in classes:
             keep = y[:, classes.index("AK")] == 0
-        if activation == "sigmoid":  # sigmoides independentes não somam 1: normaliza pelo total
-            p = p / np.maximum(p.sum(axis=1, keepdims=True), 1e-12)
         label = y[:, cols].max(axis=1)
-        if score == "sum":
+        p = p.astype(np.float64)
+        if score in ("sum", "max") and activation == "sigmoid":
+            # sigmoides independentes não somam 1: normaliza pelo total
+            p = p / np.maximum(p.sum(axis=1, keepdims=True), 1e-12)
+        if score in ("sum", "raw"):
             s = p[:, cols].sum(axis=1)
         elif score == "max":
             s = p[:, cols].max(axis=1)
+        elif score == "noisyor":  # P(alguma maligna), tratando as sigmoides como independentes
+            s = 1 - np.prod(1 - p[:, cols], axis=1)
+        elif score == "logratio":  # log(soma das malignas) - log(soma das benignas)
+            s = np.log(p[:, cols].sum(axis=1) + 1e-6) - np.log(p[:, benign].sum(axis=1) + 1e-6)
         else:
             raise ValueError(f"escore desconhecido: {score}")
     return {str(i): (int(a), float(v)) for i, a, v, k in zip(ids, label, s, keep) if k}
@@ -167,7 +175,7 @@ def main(argv=None):
     ap.add_argument("--greedy", action="store_true", help="avalia também o ensemble escolhido pela validação")
     ap.add_argument("--greedy-key", choices=("auc", "bacc"), default="auc", help="métrica da seleção gulosa")
     ap.add_argument("--rank", action="store_true", help="ensembles pela média dos postos, não das probabilidades")
-    ap.add_argument("--score", choices=("sum", "max"), default="sum",
+    ap.add_argument("--score", choices=("sum", "max", "raw", "noisyor", "logratio"), default="sum",
                     help="escore de maligno nas execuções de 8 classes")
     ap.add_argument("--tta", action="store_true", help="usa as previsões com TTA")
     ap.add_argument("--bootstrap", type=int, default=0, metavar="N",
