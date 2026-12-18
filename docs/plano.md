@@ -65,7 +65,7 @@ Código de 1 a 7 pronto e testado em 16/12 ([progresso.md](progresso.md), seçã
 | Máquina | Recursos | Uso |
 |---|---|---|
 | Desk de JP | sem GPU, 8 núcleos, 15 GB de RAM, ~18 GB livres em disco | código, testes, filtros em amostras, análise das previsões salvas |
-| Notebook de Lorenzo | RTX 5060 Ti 16 GB, Ryzen 7 | cache, treino e inferência |
+| PC do Villeneve | RTX 5060 Ti 16 GB, Ryzen 7 | cache, treino e inferência |
 
 Regras para gastar pouco tempo de GPU:
 1. **Pré-processamento fixo vai no cache**, feito uma vez. A pipeline dele já decodifica cada JPEG uma vez e grava
@@ -75,7 +75,7 @@ Regras para gastar pouco tempo de GPU:
 3. **Toda execução salva as probabilidades por imagem** (validação e teste). Daí em diante, combinação de modelos,
    escolha de limiar, binário a partir do multiclasse e gráficos são feitos na nossa máquina, sem GPU.
 4. **Triagem com 1 semente, confirmação com 3.** Só as técnicas que passarem na triagem ganham mais sementes.
-5. O código chega ao notebook pronto e testado; lá, só se roda comando.
+5. O código chega ao PC do Villeneve pronto e testado; lá, só se roda comando.
 
 ### O que pedir ao amigo agora
 

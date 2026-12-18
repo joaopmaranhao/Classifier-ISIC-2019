@@ -106,10 +106,10 @@ Para se aprofundar: [conceitos](docs/conceitos.md), [métricas](docs/metricas.md
 - **[Villeneve](https://github.com/Villeneve)**: autor do classificador de partida
   ([binário](https://github.com/Villeneve/classifier-ISIC2019) e
   [multilabel](https://github.com/Villeneve/classifier-ISIC2019-multilabel)), com o pipeline de treino, as métricas e
-  o visualizador. Ele também integrou os nossos filtros ao repositório dele, e foi esse código que gerou os treinos
-  com filtros mostrados aqui, incluindo o de softmax + MixUp + label smoothing.
-- **[João Pedro](https://github.com/joaopmaranhao)** e **Gabriel**: trabalho da disciplina e apresentação.
-- **Lorenzo**: execução dos treinos em GPU.
+  o visualizador. Ele também integrou os nossos filtros ao repositório dele e rodou, no computador dele, os treinos
+  mostrados aqui, incluindo o de softmax + MixUp + label smoothing.
+- **[João Pedro](https://github.com/joaopmaranhao)** e **[Gabriel Lorenzo](https://github.com/Gandalf187)**: trabalho da
+  disciplina e apresentação.
 - **Dataset**: ISIC 2019, formado por [HAM10000](https://doi.org/10.1038/sdata.2018.161) (Tschandl et al., 2018),
   [BCN20000](https://arxiv.org/abs/1908.02288) (Combalia et al., 2019) e
   [MSK](https://arxiv.org/abs/1710.05006) (Codella et al., 2017), sob licença
