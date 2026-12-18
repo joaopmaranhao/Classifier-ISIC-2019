@@ -39,7 +39,7 @@ os **pesos treinados (`best.pt`)**, que ficam fora do git (`*.pt` e `outputs/` e
 ## Prioridades (revisadas em 16/12/2026)
 
 O treino multilabel de 16/12 com `vinheta pelos` empatou com a base sem filtro (bAcc macro 0,839 contra 0,841, AUC
-0,921 contra 0,922, média de 7 modelos, snapshot `docs/html/isic2019_snapshot_2026-12-16_1434.html`). Pré-processamento sozinho não leva a 0,90:
+0,921 contra 0,922, média de 7 modelos, snapshot `isic2019_snapshot_2026-12-16_1434.html`). Pré-processamento sozinho não leva a 0,90:
 remove coisas que a rede pré-treinada já aprende a ignorar. A etapa 3 deve render de 0 a 1 ponto. Para um salto de
 AUC 0,911 → ~0,965 é preciso somar alavancas de 1 a 3 pontos cada. Ordem, do mais barato ao mais caro:
 

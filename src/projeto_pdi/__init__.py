@@ -1,2 +1,1 @@
-def main() -> None:
-    print("Hello from projeto-pdi!")
+"""PDI para classificação de lesões de pele (ISIC-2019): filtros, FDA e avaliação."""
