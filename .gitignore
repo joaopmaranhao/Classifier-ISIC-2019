@@ -29,3 +29,6 @@ data/*
 
 # OS
 .DS_Store
+
+# Material local que não vai para o GitHub (vídeos, zips, snapshots, versões antigas)
+arquivo/
